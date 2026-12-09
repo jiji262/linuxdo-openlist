@@ -386,6 +386,16 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       SELECT
         (SELECT COUNT(*)::int FROM projects) AS total_projects,
         (SELECT COUNT(*)::int FROM project_posts) AS total_topics,
+        (
+          SELECT COALESCE(jsonb_agg(to_jsonb(m) ORDER BY m.month), '[]'::jsonb)
+          FROM (
+            SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM') AS month,
+                   COUNT(*)::int AS count,
+                   COUNT(repo_url)::int AS "withRepo"
+            FROM project_posts
+            GROUP BY 1
+          ) AS m
+        ) AS monthly_counts,
         (SELECT COUNT(*)::int FROM projects WHERE post_count > 1) AS multi_post_projects,
         (SELECT COUNT(*)::int FROM projects WHERE repo_url IS NOT NULL) AS with_repo_count,
         (SELECT COUNT(DISTINCT lower(repo_url))::int FROM projects WHERE repo_url IS NOT NULL) AS unique_repos_count,
@@ -399,6 +409,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
     const nextStats = {
       ...prevStats,
+      monthlyCounts: agg.monthly_counts,
       totalProjects: Number(agg.total_projects),
       totalTopics: Number(agg.total_topics),
       mergedDuplicatePosts: Math.max(0, Number(agg.total_topics) - Number(agg.total_projects)),
