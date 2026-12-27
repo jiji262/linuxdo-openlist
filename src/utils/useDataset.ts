@@ -1,13 +1,12 @@
 import { useEffect, useState } from "react";
 import type { ProjectsDataset } from "../types";
+import { readable } from "./archive";
 
 async function read(url: string, signal: AbortSignal) {
   const response = await fetch(url, { signal });
   if (!response.ok) throw Error(String(response.status));
   const data: ProjectsDataset = await response.json();
-  if (!Array.isArray(data.items) || !Array.isArray(data.stats?.monthlyCounts)) {
-    throw Error("归档数据不完整");
-  }
+  if (!readable(data)) throw Error("归档数据不完整");
   return data;
 }
 async function load(initial: boolean, signal: AbortSignal) {
@@ -22,17 +21,21 @@ async function load(initial: boolean, signal: AbortSignal) {
 export function useDataset() {
   const [data, setData] = useState<ProjectsDataset>();
   const [failed, setFailed] = useState(false);
-  const [version, retry] = useState(0);
+  const [request, start] = useState({ initial: true });
+  const [loading, setLoading] = useState(true);
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     setFailed(false);
+    setLoading(true);
     let full = false;
-    load(true, signal)
-      .then((result) => {
-        if (!signal.aborted && !full) setData({ ...result, isPartial: true });
-      })
-      .catch(() => {});
+    if (request.initial) {
+      load(true, signal)
+        .then(result => {
+          if (!signal.aborted && !full) setData({ ...result, isPartial: true });
+        })
+        .catch(() => {});
+    }
     load(false, signal)
       .then((result) => {
         full = true;
@@ -40,8 +43,12 @@ export function useDataset() {
       })
       .catch(() => {
         if (!signal.aborted) setFailed(true);
+      })
+      .finally(() => {
+        if (!signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [version]);
-  return { data, failed, retry: () => retry((i) => i + 1) };
+  }, [request]);
+  // 重试在线归档时让当前快照继续可用，避免列表和选中项跳回首批。
+  return { data, failed, loading, retry: () => start({ initial: !data || Boolean(data.isPartial) }) };
 }

@@ -1,23 +1,14 @@
 import type { RepoHost } from "../types";
 
+// 与按发帖月份聚合的 UTC 口径一致，避免跨月的帖子在列表里变成次月。
 export function formatDateTime(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mi = String(d.getMinutes()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd} ${hh}:${mi}`;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toISOString().slice(0, 16).replace("T", " ").replaceAll("-", ".");
 }
 
 export function formatShortDate(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd}`;
+  return formatDateTime(iso).slice(0, 10);
 }
 
 export function formatRelativeTime(iso: string): string {
@@ -46,31 +37,12 @@ export function formatCompactNumber(num: number): string {
   return String(num);
 }
 
+const hosts: Record<RepoHost, string> = {
+  github: "GitHub", gitee: "Gitee", gitlab: "GitLab", codeberg: "Codeberg",
+  huggingface: "HuggingFace", greasyfork: "GreasyFork", npm: "NPM", pypi: "PyPI",
+  crates: "Crates.io", docker: "DockerHub", other: "开源主页",
+};
+
 export function getHostLabel(host: RepoHost | null): string {
-  switch (host) {
-    case "github":
-      return "GitHub";
-    case "gitee":
-      return "Gitee";
-    case "gitlab":
-      return "GitLab";
-    case "codeberg":
-      return "Codeberg";
-    case "huggingface":
-      return "HuggingFace";
-    case "greasyfork":
-      return "GreasyFork";
-    case "npm":
-      return "NPM";
-    case "pypi":
-      return "PyPI";
-    case "crates":
-      return "Crates.io";
-    case "docker":
-      return "DockerHub";
-    case "other":
-      return "开源主页";
-    default:
-      return "社区原帖";
-  }
+  return host && Object.hasOwn(hosts, host) ? hosts[host] : "社区原帖";
 }

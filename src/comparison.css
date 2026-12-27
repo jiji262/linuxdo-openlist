@@ -1,0 +1,92 @@
+.matrix-toolbar,.different-switch,.pairs,.th-top,.compare-open,.evidence-link summary,.shortlist>div {
+  display:flex; align-items:center; gap:10px;
+}
+.matrix-toolbar { justify-content:space-between; margin:0 0 14px }
+.matrix-toolbar button { min-height:32px }
+.different-switch { font-size:13px; font-weight:600 }
+.different-switch span {
+  display:flex; align-items:center; width:34px; height:20px; padding-inline:3px;
+  background:var(--stroke); border-radius:15px; transition:background-color .2s;
+}
+.different-switch span:after {
+  content:""; width:14px; height:14px; background:white; border-radius:50%; transition:transform .2s;
+}
+.different-switch[aria-pressed=true] span { background:var(--btn) }
+.different-switch[aria-pressed=true] span:after { transform:translateX(14px) }
+.pairs { margin:0 0 12px; gap:5px }
+.pairs button {
+  flex:1; border:1px solid var(--line); border-radius:var(--radius); font-weight:550; font-size:12px;
+  padding:7px; overflow-wrap:anywhere; min-height:40px;
+}
+.pairs button[aria-pressed=true] { border-color:var(--ac); background:var(--tint); color:var(--ac) }
+.matrix-table {
+  --cell:18px; width:100%; table-layout:fixed; border-collapse:separate; border-spacing:0;
+  border:1px solid var(--ink); text-align:left; background:var(--panel); font-size:13.5px; overflow-wrap:anywhere;
+}
+.matrix-table th,.matrix-table td { text-align:left; vertical-align:top; padding:13px var(--cell); line-height:1.75 }
+.matrix-table th { font-size:13px; font-weight:600; color:var(--sub) }
+.matrix-table tr>:not(:last-child) { border-right:1px solid var(--line) }
+.matrix-table tbody tr>* { border-bottom:1px solid var(--line) }
+.matrix-table thead th {
+  position:sticky; top:var(--header); background:var(--panel); vertical-align:middle; padding-block:17px;
+  z-index:2; border-bottom:1px solid var(--ink); box-shadow:0 -1px 0 var(--ink);
+}
+.matrix-table thead th:first-child { width:16% }
+.matrix-table .field-group th { padding-block:9px; font-size:12.5px; color:var(--ac); font-weight:650; background:var(--soft) }
+.th-top { align-items:flex-start; justify-content:space-between }
+.th-top .icon-btn { margin:-4px -6px 0 0; width:32px; height:32px }
+.compare-open { --art:70px; color:var(--ink); font:700 22px/1.35 var(--serif); letter-spacing:-.025em }
+.compare-open b { display:-webkit-box; overflow:hidden; font-weight:inherit; -webkit-line-clamp:3; -webkit-box-orient:vertical }
+.matrix-table td a { color:var(--ac); font-weight:550; justify-content:flex-start; text-align:left }
+.matrix-table td a:not(.out-link) { align-items:baseline }
+.matrix-table td a:hover { text-decoration:underline; text-underline-offset:3px }
+.matrix-table td .muted { font-size:inherit }
+.matrix-table tfoot th { vertical-align:middle }
+.evidence-link { scroll-margin:100px 0 60px }
+.evidence-link summary { list-style:none; width:fit-content; color:var(--ok); min-height:26px; gap:5px; white-space:nowrap }
+.evidence-link summary::-webkit-details-marker { display:none }
+.evidence-link summary:hover { text-decoration:underline; text-underline-offset:3px }
+.evidence-link[open] summary svg:last-child { transform:rotate(180deg) }
+.excerpt { color:var(--sub); font-size:13px; margin:9px 0 3px; padding-left:11px; border-left:2px solid var(--line) }
+.excerpt p { margin-bottom:7px }
+.excerpt a,.excerpt small { font-size:12px }
+.shortlist { margin-block:24px; padding:28px; border:1px solid var(--stroke); background:var(--panel) }
+.shortlist>div { padding-bottom:15px; border-bottom:1px solid var(--line); font:700 20px var(--serif); margin-bottom:18px }
+.shortlist>div button { margin-left:auto }
+.shortlist .btn { margin:18px 8px 0 0 }
+.compact .matrix-table { --cell:11px; font-size:12.5px }
+.compact .matrix-table thead th { top:0; padding-block:10px }
+.compact .compare-open { --art:32px; font-size:16px }
+.compact .matrix-table thead th:first-child { width:19% }
+.compact .text-btn { font-size:12px }
+@media(max-width:960px) {
+  .matrix-table { --cell:12px }
+  .compare-open { --art:42px; font-size:18px }
+  .matrix-table thead th:first-child { width:17% }
+}
+@media(max-width:700px) {
+  .matrix { margin-inline:-7px }
+  .matrix-toolbar { margin:0 7px 12px }
+  .matrix-toolbar button { min-height:36px }
+  .matrix-table { --cell:8px; font-size:12px }
+  .matrix-table th,.matrix-table td { padding-block:10px }
+  .matrix-table th,.matrix-table .field-group th { font-size:12px }
+  .matrix-table thead th { padding-block:10px }
+  .matrix-table thead th:first-child { width:21% }
+  .matrix-table thead .text-btn { min-height:32px; font-size:11px }
+  .matrix-table thead .text-btn svg,.compare-open .art { display:none }
+  .compare-open { font:650 13px/1.45 var(--font) }
+  .th-top { align-items:center; gap:3px }
+  .th-top .icon-btn { width:28px; height:32px; margin-block:0 }
+  .evidence-link summary { gap:3px; min-height:28px }
+  .excerpt { font-size:12px; padding-left:6px }
+  .matrix-table .excerpt a { display:inline; overflow-wrap:anywhere }
+  .matrix-table .excerpt svg { vertical-align:middle }
+  .shortlist { padding:18px }
+}
+@media(max-width:360px) {
+  .matrix-table { --cell:6px }
+  .matrix-table thead th:first-child { width:22% }
+  .matrix-table .out-link { font-size:11px; gap:4px }
+  .matrix-table .out-link svg:first-child { display:none }
+}
