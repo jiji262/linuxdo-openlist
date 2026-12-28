@@ -165,8 +165,9 @@ function saved(day) {
 
 test("同一份首页模板能在同步后生成次日内容，坏快照和过期版本不能替换缓存", async () => {
   const { regenerate } = await import("../server/regenerate-home.mjs");
+  const { renderHome } = await import("../server/home.mjs");
   const template = '<head></head><body>本次发布的页面<div id="root"></div></body>';
-  const view = seed => `<p>${seed.items[0].name}</p>`;
+  const view = (html, archive) => renderHome(html, archive, seed => `<p>${seed.items[0].name}</p>`);
   const first = saved("2026-12-28"), next = saved("2026-12-29");
   const today = await regenerate(template, async () => [first], view);
   const tomorrow = await regenerate(template, async () => [next], view);

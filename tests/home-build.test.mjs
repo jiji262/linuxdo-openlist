@@ -39,13 +39,13 @@ test("共享代码含有相对依赖或入口丢失时停止打包，避免发�
   assert.throws(() => inlineHome(html, { ...bundle, "index-1.js": incomplete }), /入口/);
 });
 
-async function earlyPage(search = "") {
+async function earlyPage(search = "", hash = "") {
   const { inlineHome } = await import("../scripts/inline-home.mjs");
   const page = inlineHome(html, bundle);
   const source = page.match(/<body><script>([\s\S]+?)<\/script>/)[1];
   const document = Object.assign(new EventTarget(), { body: { hidden: false } });
   const window = new EventTarget();
-  runInNewContext(source, { document, window, location: { search }, Event });
+  runInNewContext(source, { document, window, location: { search, hash }, Event });
   return { document, window };
 }
 
@@ -72,5 +72,13 @@ test("接管前保留最新搜索词和推荐按钮，表单可直接提交，�
   window.dispatchEvent(new CustomEvent("openlist:interactive", { detail }));
   assert.deepEqual(calls, ["加入对比", "截图", "推荐词", "进入对比"]);
   assert.equal(send("click", { closest: () => button }), true);
-  assert.equal((await earlyPage("?q=RSS")).document.body.hidden, true);
+});
+
+test("直达链接不隐藏整个文档，不允许操作尚未按地址筛选的首屏", async () => {
+  for (const location of [["?q=RSS"], ["", "#featured"], ["", "#insights"]]) {
+    const { document } = await earlyPage(...location);
+    assert.ok(!document.body.hidden);
+    assert.equal(document.body.inert, true);
+  }
+  assert.ok(!(await earlyPage()).document.body.inert);
 });

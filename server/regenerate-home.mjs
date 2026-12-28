@@ -2,7 +2,6 @@ import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { brotliDecompress } from "node:zlib";
 import { neon } from "@neondatabase/serverless";
-import { renderHome } from "./home.mjs";
 import { loadSnapshot } from "./snapshot-store.mjs";
 
 const decompress = promisify(brotliDecompress);
@@ -13,7 +12,7 @@ export async function regenerate(template, sql, render) {
   if (!saved) throw Error("暂无当前版本的快照");
   const data = JSON.parse((await decompress(saved.body)).toString("utf8"));
   if (new Date(saved.updatedAt).toISOString() !== data.updatedAt) throw Error("快照版本不匹配");
-  return renderHome(template, data, render);
+  return render(template, data);
 }
 
 export function currentHome(template, render) {
@@ -23,11 +22,11 @@ export function currentHome(template, render) {
   return regenerate(template, sql, render);
 }
 
-export async function serveHome(req, res, render) {
-  res.setHeader("Content-Type", "text/html; charset=utf-8");
+export async function serveHome(req, res, { render, headers }) {
   try {
     const template = await readFile(new URL("./home.html", import.meta.url), "utf8");
     const page = await currentHome(template, render);
+    for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
     res.end(req.method === "HEAD" ? undefined : page);
   } catch {
     // 让平台保留上一版完整页面，不能把错误页作为成功结果缓存。

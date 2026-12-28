@@ -1,9 +1,13 @@
 import { useEffect, useState } from "react";
 import type { ProjectsDataset } from "../types";
 import { readable } from "./archive";
-import { fetchDataset, loadArchive } from "./home";
+import { fetchDataset, loadArchive, takeArchive } from "./home";
 
-async function read(url: string, signal: AbortSignal) {
+async function read(url: string, signal: AbortSignal, version?: string) {
+  if (url === "/api/projects") {
+    const embedded = await takeArchive(document, signal, version);
+    if (embedded) return embedded;
+  }
   const response = await fetchDataset(window, url, signal);
   if (!response.ok) throw Error(String(response.status));
   const data: ProjectsDataset = await response.json();
@@ -19,11 +23,17 @@ async function loadInitial(signal: AbortSignal) {
   }
 }
 
+function firstRequest(data?: ProjectsDataset) {
+  // 首批 JSON 损坏时仍以本页版本为下限，避免另一次首批请求与内嵌全量竞争。
+  const version = data?.updatedAt ?? globalThis.document?.querySelector<HTMLMetaElement>("#openlist-version")?.content;
+  return { initial: !version, version };
+}
+
 export function useDataset(initial?: ProjectsDataset) {
   const [data, setData] = useState(initial);
   const [older, setOlder] = useState<ProjectsDataset>();
   const [failed, setFailed] = useState(false);
-  const [request, start] = useState({ initial: !data, version: data?.updatedAt });
+  const [request, start] = useState(() => firstRequest(data));
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     const controller = new AbortController();
@@ -39,7 +49,7 @@ export function useDataset(initial?: ProjectsDataset) {
         })
         .catch(() => {});
     }
-    loadArchive(url => read(url, signal), signal, request.version)
+    loadArchive(url => read(url, signal, request.version), signal, request.version)
       .then(({ current, history }) => {
         if (signal.aborted) return;
         full = true;

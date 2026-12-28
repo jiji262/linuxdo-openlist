@@ -22,7 +22,8 @@ function inlineScript(key, bundle) {
 // 服务端已生成卡片，React 尚未接管。链接和搜索表单可正常跳转，其余操作依次保留。
 function earlyControls() {
   if (location.search || location.hash === "#featured" || location.hash === "#insights") {
-    document.body.hidden = true;
+    // 隐藏整个文档会让 WebKit 延迟执行异步模块，直达页只暂时禁用交互。
+    document.body.inert = true;
     return;
   }
   const selections = [], actions = [];

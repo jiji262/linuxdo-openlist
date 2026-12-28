@@ -35,6 +35,7 @@
   :root:has(.dock) { scroll-padding-bottom:calc(var(--dock) + 16px) }
   #root:has(.dock) { padding-bottom:calc(var(--dock) + env(safe-area-inset-bottom)) }
   .wrap { max-width:var(--max); margin-inline:auto; padding:0 var(--space) }
+  body[inert] #root > .wrap { opacity:0 }
   main { min-height:calc(100svh - var(--header) - 135px); display:flow-root }
   button,input,select { font:inherit; color:inherit; background:transparent; border:0; padding:0; accent-color:var(--ac) }
   button,select,summary { cursor:pointer }

@@ -7,11 +7,11 @@ import { initialHome } from "./utils/home";
 const initial = initialHome();
 const root = document.getElementById("root")!;
 const app = <StrictMode><App initial={initial} /></StrictMode>;
-if (initial && root.hasChildNodes() && !location.search) {
+if (initial && root.hasChildNodes() && !location.search && !document.body.inert) {
   hydrateRoot(root, app);
 } else {
   window.dispatchEvent(new Event("openlist:interactive"));
   root.replaceChildren();
-  document.body.hidden = false;
+  document.body.inert = false;
   createRoot(root).render(app);
 }
