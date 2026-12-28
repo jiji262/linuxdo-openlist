@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ProjectsDataset } from "../types";
 import { readable } from "./archive";
+import { initialHome, loadArchive } from "./home";
 
 async function read(url: string, signal: AbortSignal) {
   const response = await fetch(url, { signal });
@@ -9,37 +10,44 @@ async function read(url: string, signal: AbortSignal) {
   if (!readable(data)) throw Error("归档数据不完整");
   return data;
 }
-async function load(initial: boolean, signal: AbortSignal) {
+async function loadInitial(signal: AbortSignal) {
   try {
-    return await read(initial ? "/api/projects?mode=initial" : "/api/projects", signal);
+    return await read("/api/projects?mode=initial", signal);
   } catch (error) {
     if (signal.aborted) throw error;
-    return read(initial ? "/data/initial.json" : "/data/projects.json", signal);
+    return read("/data/initial.json", signal);
   }
 }
 
 export function useDataset() {
-  const [data, setData] = useState<ProjectsDataset>();
+  const [data, setData] = useState(initialHome);
+  const [older, setOlder] = useState<ProjectsDataset>();
   const [failed, setFailed] = useState(false);
-  const [request, start] = useState({ initial: true });
+  const [request, start] = useState({ initial: !data, version: data?.updatedAt });
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     setFailed(false);
+    setOlder(undefined);
     setLoading(true);
     let full = false;
     if (request.initial) {
-      load(true, signal)
+      loadInitial(signal)
         .then(result => {
           if (!signal.aborted && !full) setData({ ...result, isPartial: true });
         })
         .catch(() => {});
     }
-    load(false, signal)
-      .then((result) => {
+    loadArchive(url => read(url, signal), signal, request.version)
+      .then(({ current, history }) => {
+        if (signal.aborted) return;
         full = true;
-        if (!signal.aborted) setData(result);
+        if (current) setData(current);
+        if (history) {
+          setOlder(history);
+          setFailed(true);
+        }
       })
       .catch(() => {
         if (!signal.aborted) setFailed(true);
@@ -50,5 +58,11 @@ export function useDataset() {
     return () => controller.abort();
   }, [request]);
   // 重试在线归档时让当前快照继续可用，避免列表和选中项跳回首批。
-  return { data, failed, loading, retry: () => start({ initial: !data || Boolean(data.isPartial) }) };
+  const retry = () => start({ initial: !data, version: data?.updatedAt });
+  function showOlder() {
+    if (!older) return;
+    setData(older);
+    setFailed(false);
+  }
+  return { data, failed, loading, retry, older, showOlder };
 }

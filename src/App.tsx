@@ -1,11 +1,7 @@
-import { useEffect, useMemo } from "react";
-import { Comparison } from "./components/Comparison";
+import { Component, lazy, Suspense, useEffect, useMemo, type ReactNode } from "react";
 import { Directory } from "./components/Directory";
-import { Discovery } from "./components/Discovery";
 import { Footer } from "./components/Footer";
-import { InsightsSection } from "./components/InsightsSection";
 import { Navbar } from "./components/Navbar";
-import { ProjectDetail } from "./components/ProjectDetail";
 import { SelectionProvider, useSelection } from "./components/Selection";
 import { Empty } from "./components/Common";
 import { projectAt } from "./utils/catalog";
@@ -14,6 +10,30 @@ import { formatShortDate } from "./utils/format";
 import { focusSearch, goBack, navigate, useLocation, usePagePosition } from "./utils/navigation";
 import { useDataset } from "./utils/useDataset";
 import type { ProjectsDataset } from "./types";
+
+const Comparison = lazy(() => import("./components/Comparison").then(m => ({ default: m.Comparison })));
+const Discovery = lazy(() => import("./components/Discovery").then(m => ({ default: m.Discovery })));
+const InsightsSection = lazy(() => import("./components/InsightsSection").then(m => ({ default: m.InsightsSection })));
+const ProjectDetail = lazy(() => import("./components/ProjectDetail").then(m => ({ default: m.ProjectDetail })));
+
+// 发布切换或断网时，旧页面引用的异步模块可能暂时不可用。保留导航和重试入口。
+class PageBoundary extends Component<{ children: ReactNode }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (this.state.failed) return (
+      <div className="notice" role="alert">
+        页面加载失败，请检查网络后重试。
+        <button onClick={() => location.reload()}>重新加载页面</button>
+      </div>
+    );
+    return <Suspense fallback={<p className="empty" role="status">正在载入页面…</p>}>{this.props.children}</Suspense>;
+  }
+}
 
 const legacy: Record<string, string> = { "#featured": "/discover", "#insights": "/stats", "#directory": "/" };
 const titles: Record<string, string> = {
@@ -78,6 +98,10 @@ function Shortcuts() {
 function Screen({ data, path, params, failed }: {
   data: ProjectsDataset; path: string; params: URLSearchParams; failed: boolean;
 }) {
+  useEffect(() => {
+    const title = titles[path] || document.querySelector("main h1, main h2")?.textContent;
+    document.title = (title || "社区开源归档") + " · LINUX DO OpenList";
+  }, [path, data]);
   if (path === "/") return <Directory data={data} params={params} />;
   if (path === "/discover") return <Discovery data={data} />;
   if (path === "/stats") return <InsightsSection data={data} />;
@@ -91,15 +115,18 @@ function Screen({ data, path, params, failed }: {
   return <Empty title="没有找到这个项目" />;
 }
 
-function Status({ data, failed, loading, retry }: ReturnType<typeof useDataset>) {
+function Status({ data, failed, loading, retry, older, showOlder }: ReturnType<typeof useDataset>) {
   if (failed) return (
     <div className="notice" role="alert">
-      {data?.isPartial ? "完整归档加载失败，目前只能浏览首批项目。" : "暂时无法加载项目归档。"}
+      {data?.isPartial ? "在线归档加载失败，已保留首批项目。" : "暂时无法加载项目归档。"}
       <button onClick={retry}>重新加载</button>
+      {older && <button onClick={showOlder}>查看 {formatShortDate(older.updatedAt)} 的完整归档（{older.items.length.toLocaleString()} 个项目）</button>}
     </div>
   );
   if (!data) return <p className="empty" role="status">正在载入项目归档…</p>;
-  if (data.isPartial) return <p className="notice" role="status">已载入首批项目，正在补全归档…</p>;
+  if (data.isPartial) return (
+    <p className={location.pathname === "/" ? "sr-only" : "notice"} role="status">已载入首批项目，正在补全归档…</p>
+  );
   if (data.dataSource === "static-fallback") return (
     <div className="notice" role="status">
       正在浏览 {formatShortDate(data.updatedAt)} 的本地归档快照
@@ -117,10 +144,6 @@ export function App() {
   const path = url.pathname.replace(/\/$/, "") || "/";
   useLegacyLinks();
   usePagePosition(path, url.searchParams.get("page"), Boolean(data));
-  useEffect(() => {
-    const title = titles[path] || document.querySelector("main h1, main h2")?.textContent;
-    document.title = (title || "社区开源归档") + " · LINUX DO OpenList";
-  }, [path, data]);
   return (
     <SelectionProvider data={data} url={url} failed={failed}>
       <Shortcuts />
@@ -129,7 +152,9 @@ export function App() {
       <div className="wrap">
         <main id="main" tabIndex={-1}>
           <Status {...status} />
-          {data && <Screen data={data} path={path} params={url.searchParams} failed={failed} />}
+          <PageBoundary key={path}>
+            {data && <Screen data={data} path={path} params={url.searchParams} failed={failed} />}
+          </PageBoundary>
         </main>
         <Footer date={data?.updatedAt} />
       </div>

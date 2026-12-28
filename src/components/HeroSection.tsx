@@ -1,10 +1,8 @@
 import { useState } from "react";
 import { ArrowRight, Info, Search, X } from "lucide-react";
-import { searchTerms } from "../utils/catalog";
+import { searchTerms, suggestions } from "../utils/catalog";
 import { focusSearch, useCompact } from "../utils/navigation";
 import { Modal } from "./Common";
-
-const suggestions = ["截图 OCR", "远程桌面", "RSS 阅读", "自托管 笔记"];
 
 interface QueryProps {
   query: string;

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { lazy, useEffect, useMemo } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import type { ProjectsDataset } from "../types";
 import { directoryHref, filterProjects, PAGE_SIZE, searchTerms } from "../utils/catalog";
@@ -7,9 +7,13 @@ import { Empty } from "./Common";
 import { HeroSection } from "./HeroSection";
 import { appliedFilters, Filters } from "./Filters";
 import { ProjectCard, ProjectList } from "./ProjectCard";
-import { SplitView } from "./SplitView";
 
+const SplitView = lazy(() => import("./SplitView").then(m => ({ default: m.SplitView })));
 const pageWindow = 5;
+
+function markOnce(name: string) {
+  if (!performance.getEntriesByName(name, "mark").length) performance.mark(name);
+}
 
 function Pagination({ page, pages, params }: { page: number; pages: number; params: URLSearchParams }) {
   if (pages <= 1) return null;
@@ -44,6 +48,10 @@ function NoResults({ partial, params }: { partial?: boolean; params: URLSearchPa
 }
 
 export function Directory({ data, params }: { data: ProjectsDataset; params: URLSearchParams }) {
+  useEffect(() => {
+    markOnce("openlist:directory-ready");
+    if (!data.isPartial) markOnce("openlist:archive-ready");
+  }, [data.isPartial]);
   const change = (changes: Record<string, string>) => {
     navigate(directoryHref(params, { ...changes, preview: "" }), true);
   };
@@ -71,7 +79,7 @@ export function Directory({ data, params }: { data: ProjectsDataset; params: URL
             ))}
           </div>}
       </section>
-      <Pagination {...{ page, pages, params }} />
+      {!data.isPartial && <Pagination {...{ page, pages, params }} />}
     </div>
   );
 }

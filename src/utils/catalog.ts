@@ -2,6 +2,7 @@ import type { ProjectItem } from "../types";
 import { clues } from "./clues.ts";
 
 export const PAGE_SIZE = 24;
+export const suggestions = ["截图 OCR", "远程桌面", "RSS 阅读", "自托管 笔记"];
 export const categories = [
   "AI 与 Agent", "开发与效率", "Web 与应用", "桌面与移动",
   "运维与自托管", "脚本与扩展", "影音与阅读", "社区与综合",
