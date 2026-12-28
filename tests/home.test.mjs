@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import { brotliCompressSync } from "node:zlib";
 import { filterProjects, PAGE_SIZE } from "../src/utils/catalog.ts";
 
@@ -9,6 +10,52 @@ const source = JSON.parse(readFileSync(new URL("../public/data/projects.json", i
 const data = { ...source, dataSource: "neon-postgres" };
 const queries = ["截图 OCR", "远程桌面", "RSS 阅读", "自托管 笔记"];
 const match = (items, q) => filterProjects(items, new URLSearchParams({ q }), Date.parse(data.updatedAt));
+
+function startPage(fetch) {
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  assert.doesNotMatch(html, /<link[^>]+as="fetch"[^>]+href="\/api\/projects"/);
+  const script = html.match(/<script id="openlist-preload">([^<]+)<\/script>/);
+  assert.ok(script, "缺少首屏归档请求");
+  const window = { fetch };
+  runInNewContext(script[1], { window, fetch, Response });
+  return window;
+}
+
+test("首屏只下载一次全量归档，版本请求和重试不复用已读取的响应", async () => {
+  const { fetchDataset } = await import("../src/utils/home.ts");
+  const requests = [];
+  const page = startPage(async url => new Response(String(requests.push(url))));
+  const read = async url => (await fetchDataset(page, url, new AbortController().signal)).text();
+  assert.deepEqual(requests, ["/api/projects"]);
+  assert.equal(await read("/api/projects?mode=initial"), "2");
+  assert.equal(await read("/api/projects"), "1");
+  assert.equal(await read("/api/projects?version=2"), "3");
+  assert.equal(await read("/api/projects"), "4");
+  assert.deepEqual(requests, ["/api/projects", "/api/projects?mode=initial", "/api/projects?version=2", "/api/projects"]);
+});
+
+test("提前请求失败时仍可回退并重试，取消的页面不会消耗响应", async () => {
+  const { fetchDataset } = await import("../src/utils/home.ts");
+  let count = 0;
+  const page = startPage(async () => {
+    if (++count === 1) throw Error("网络断开");
+    return new Response("已恢复");
+  });
+  const read = signal => fetchDataset(page, "/api/projects", signal);
+  await assert.rejects(read(AbortSignal.abort()), { name: "AbortError" });
+  assert.equal((await read(new AbortController().signal)).ok, false);
+  assert.equal(await (await read(new AbortController().signal)).text(), "已恢复");
+  assert.equal(count, 2);
+});
+
+test("没有 throwIfAborted 的浏览器也能取消并接收同一次提前请求", async () => {
+  const { fetchDataset } = await import("../src/utils/home.ts");
+  const page = startPage(async () => new Response("在线归档"));
+  const read = aborted => fetchDataset(page, "/api/projects", { aborted });
+  await assert.rejects(read(true), { name: "AbortError" });
+  assert.equal(await (await read(false)).text(), "在线归档");
+  assert.equal(page.openlistArchive, undefined);
+});
 
 test("首屏保留最新一页和全部推荐词命中项，保序去重且不修改原归档", async () => {
   const { homeDataset } = await import("../server/home.mjs");

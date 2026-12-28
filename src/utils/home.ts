@@ -18,6 +18,16 @@ export function initialHome() {
 
 type Read = (url: string) => Promise<ProjectsDataset>;
 
+type ArchivePage = { fetch: typeof fetch; openlistArchive?: Promise<Response> };
+
+export async function fetchDataset(page: ArchivePage, url: string, signal: AbortSignal) {
+  if (url !== "/api/projects" || !page.openlistArchive) return page.fetch(url, { signal });
+  const response = await page.openlistArchive;
+  if (signal.aborted) throw new DOMException("归档请求已取消", "AbortError");
+  delete page.openlistArchive;
+  return response;
+}
+
 function requireFull(data: ProjectsDataset) {
   if (data.isPartial || data.items.length !== data.stats.totalProjects) throw Error("全量归档不完整");
   return data;

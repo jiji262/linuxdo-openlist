@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import type { ProjectsDataset } from "../types";
 import { readable } from "./archive";
-import { initialHome, loadArchive } from "./home";
+import { fetchDataset, initialHome, loadArchive } from "./home";
 
 async function read(url: string, signal: AbortSignal) {
-  const response = await fetch(url, { signal });
+  const response = await fetchDataset(window, url, signal);
   if (!response.ok) throw Error(String(response.status));
   const data: ProjectsDataset = await response.json();
   if (!readable(data)) throw Error("归档数据不完整");

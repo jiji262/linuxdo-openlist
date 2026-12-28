@@ -3,7 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="preload" as="fetch" href="/api/projects" crossorigin="anonymous" fetchpriority="low" />
+    <script id="openlist-preload">
+      // WebKit 可能重复下载 link 预加载的归档，让应用直接接手这一次请求。
+      window.openlistArchive = fetch("/api/projects", { priority: "low" }).catch(() => Response.error());
+    </script>
     <link rel="preload" as="image" href="/src/assets/tools.webp" />
     <title>LINUX DO OpenList — 社区开源推广项目聚合目录</title>
     <meta
