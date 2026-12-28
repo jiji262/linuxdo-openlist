@@ -82,3 +82,19 @@ test("直达链接不隐藏整个文档，不允许操作尚未按地址筛选�
   }
   assert.ok(!(await earlyPage()).document.body.inert);
 });
+
+test("首页只给明确支持 br 的请求返回预压缩版本，其他入口和编码保持兼容", async () => {
+  const { homeRoutes } = await import("../scripts/home-routes.mjs");
+  const [compressed, fallback] = homeRoutes;
+  assert.equal(compressed.src, "^/$");
+  assert.equal(compressed.dest, "/home-br");
+  assert.deepEqual(fallback, { src: "^/$", dest: "/home" });
+  const [condition] = compressed.has;
+  assert.equal(condition.type, "header");
+  assert.equal(condition.key, "accept-encoding");
+  const pattern = new RegExp(condition.value);
+  for (const value of ["gzip, deflate, br, zstd", "br", "gzip, br", "BR, gzip"]) assert.match(value, pattern);
+  for (const value of ["", "gzip", "identity", "bravo", "br;q=0", "gzip, br;q=0.0, deflate"]) {
+    assert.doesNotMatch(value, pattern);
+  }
+});

@@ -1,6 +1,7 @@
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { build } from "vite";
 import { pathToFileURL } from "node:url";
+import { homeRoutes } from "./home-routes.mjs";
 
 const out = ".vercel/output";
 const functions = `${out}/functions`;
@@ -61,7 +62,7 @@ async function prepare() {
   // 只有首页走增量静态再生成。原有 API、定时任务和深链回退由 Vercel 合并。
   await json(`${out}/config.json`, {
     version: 3,
-    routes: [{ src: "^/$", dest: "/home" }, { handle: "filesystem" }],
+    routes: [...homeRoutes, { handle: "filesystem" }],
   });
 }
 
