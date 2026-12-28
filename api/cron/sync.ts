@@ -1,11 +1,21 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { neon } from "@neondatabase/serverless";
+import { refreshSnapshots } from "../../server/snapshot-store.mjs";
+import { persistTopics, refreshStats } from "../../server/sync-db.mjs";
 
 const SOURCE_URL = "https://linux.do/tag/2234-tag/2234";
 const TAG_JSON_URLS = [
   "https://linux.do/tag/2234-tag/2234.json?page=0",
   "https://linux.do/tag/2234-tag/2234.json?page=1",
 ];
+
+function huggingFaceRepo(parts: string[]) {
+  const idx = ["spaces", "datasets", "models"].includes(parts[0]) ? 1 : 0;
+  if (parts.length < idx + 2) return null;
+  const prefix = idx === 1 ? `${parts[0]}/` : "";
+  const slug = `${parts[idx]}/${parts[idx + 1]}`;
+  return { url: `https://huggingface.co/${prefix}${slug}`, slug, host: "huggingface" };
+}
 
 function normalizeRepo(rawUrl: string | null | undefined) {
   if (!rawUrl) return null;
@@ -32,17 +42,7 @@ function normalizeRepo(rawUrl: string | null | undefined) {
         host: hostMap[host] || "other",
       };
     }
-    if (host === "huggingface.co" && parts.length >= 2) {
-      const idx = ["spaces", "datasets", "models"].includes(parts[0]) ? 1 : 0;
-      if (parts.length >= idx + 2) {
-        const prefix = idx === 1 ? `${parts[0]}/` : "";
-        return {
-          url: `https://huggingface.co/${prefix}${parts[idx]}/${parts[idx + 1]}`,
-          slug: `${parts[idx]}/${parts[idx + 1]}`,
-          host: "huggingface",
-        };
-      }
-    }
+    if (host === "huggingface.co") return huggingFaceRepo(parts);
     if (host === "greasyfork.org") {
       return { url: cleaned.split("?")[0], slug: "greasyfork-script", host: "greasyfork" };
     }
@@ -121,6 +121,95 @@ function buildRequestHeaders(): Record<string, string> {
   return headers;
 }
 
+type Sql = ReturnType<typeof neon<false, false>>;
+type Topic = Record<string, any>;
+const rawTopicLimit = 12;
+const summaryLength = 260;
+
+function authorOf(u: Topic) {
+  const avatar = typeof u.avatar_template === "string" ? u.avatar_template : "";
+  const url = avatar.startsWith("http") ? avatar : `https://linux.do${avatar}`;
+  return { username: u.username, name: u.name || u.username, avatar: avatar ? url.replace("{size}", "96") : null };
+}
+
+async function readPages(fetchPage: typeof fetch) {
+  const fetchedTopics: Topic[] = [];
+  const userMap = new Map<number, ReturnType<typeof authorOf>>();
+  for (const pageUrl of TAG_JSON_URLS) {
+    const resp = await fetchPage(pageUrl);
+    if (!resp.ok) return { status: resp.status, fetchedTopics, userMap };
+    const data = await resp.json() as Record<string, any>;
+    for (const u of data.users || []) userMap.set(u.id, authorOf(u));
+    fetchedTopics.push(...(data.topic_list?.topics || []));
+  }
+  return { status: 0, fetchedTopics, userMap };
+}
+
+async function topicBody(t: Topic, index: number, fetchPage: typeof fetch) {
+  const excerpt = String(t.excerpt || "");
+  if (index >= rawTopicLimit) return excerpt;
+  try {
+    const resp = await fetchPage(`https://linux.do/raw/${Number(t.id)}/1`);
+    return resp.ok ? await resp.text() : excerpt;
+  } catch {
+    return excerpt;
+  }
+}
+
+function describeTopic(topic: Topic, rawBody: string, userMap: Map<number, ReturnType<typeof authorOf>>) {
+  const { t, tags } = topic;
+  const posterId = t.posters?.[0]?.user_id;
+  const author = (posterId && userMap.get(posterId)) || {
+    username: "linuxdo_member",
+    name: "社区成员",
+    avatar: null,
+  };
+  const repoInfo = extractRepoFromText(`${t.title}\n${rawBody}`);
+  const pName = cleanProjectName(t.title, repoInfo?.slug || null);
+  const cleanSummary =
+    rawBody
+      .replace(/!\[[^\]]*\]\([^)]+\)/g, "")
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+      .replace(/[#>*`~_]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, summaryLength) || t.title;
+  const category = inferCategory(t.title, cleanSummary, tags);
+  return { repoInfo, pName, cleanSummary, author, category };
+}
+
+async function skipPage(sql: Sql, status: number, fetched: number) {
+  const message = `Upstream linux.do returned HTTP ${status} (Cloudflare Turnstile may require LINUXDO_COOKIE in Vercel Env)`;
+  await sql`
+    INSERT INTO sync_runs (trigger_source, status, fetched_topics, new_posts, updated_projects, message)
+    VALUES ('vercel-cron', 'skipped_cf', ${fetched}, 0, 0, ${message})
+  `;
+  return { ok: false, status: "skipped_cf", message };
+}
+
+export async function runSync(sql: Sql, request = fetch) {
+  const headers = buildRequestHeaders();
+  const fetchPage: typeof fetch = url => request(url, { headers });
+  const { fetchedTopics, userMap, status } = await readPages(fetchPage);
+  if (status) return skipPage(sql, status, fetchedTopics.length);
+  if (!fetchedTopics.length) {
+    return { ok: true, fetched: 0, newPosts: 0, updatedProjects: 0, snapshot: await refreshSnapshots(sql) };
+  }
+
+  const counts = await persistTopics(sql, fetchedTopics, async (topic: Topic, index: number) => {
+    const raw = await topicBody(topic.t, index, fetchPage);
+    return describeTopic(topic, raw, userMap);
+  });
+  await refreshStats(sql, SOURCE_URL);
+  const snapshot = await refreshSnapshots(sql);
+  await sql`
+    INSERT INTO sync_runs (trigger_source, status, fetched_topics, new_posts, updated_projects, message)
+    VALUES ('vercel-cron', 'success', ${fetchedTopics.length}, ${counts.newPosts}, ${counts.updatedProjects},
+      ${"同步完成，已发布压缩快照 " + snapshot.updatedAt})
+  `;
+  return { ok: true, fetchedTopics: fetchedTopics.length, ...counts, snapshot };
+}
+
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
   res.setHeader("Content-Type", "application/json; charset=utf-8");
 
@@ -143,313 +232,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   }
 
   const sql = neon(dbUrl);
-  const headers = buildRequestHeaders();
-
   try {
-    const fetchedTopics: Array<Record<string, any>> = [];
-    const userMap = new Map<number, { username: string; name: string; avatar: string | null }>();
-
-    for (const pageUrl of TAG_JSON_URLS) {
-      const resp = await fetch(pageUrl, { headers });
-      if (!resp.ok) {
-        const msg = `Upstream linux.do returned HTTP ${resp.status} (Cloudflare Turnstile may require LINUXDO_COOKIE in Vercel Env)`;
-        await sql`
-          INSERT INTO sync_runs (trigger_source, status, fetched_topics, new_posts, updated_projects, message)
-          VALUES ('vercel-cron', 'skipped_cf', ${fetchedTopics.length}, 0, 0, ${msg})
-        `;
-        res.statusCode = 200;
-        res.end(
-          JSON.stringify({
-            ok: false,
-            status: "skipped_cf",
-            message: msg,
-          })
-        );
-        return;
-      }
-
-      const data = (await resp.json()) as Record<string, any>;
-      for (const u of data.users || []) {
-        const avatarTpl = typeof u.avatar_template === "string" ? u.avatar_template : null;
-        userMap.set(u.id, {
-          username: u.username,
-          name: u.name || u.username,
-          avatar: avatarTpl
-            ? (avatarTpl.startsWith("http") ? avatarTpl : `https://linux.do${avatarTpl}`).replace(
-                "{size}",
-                "96"
-              )
-            : null,
-        });
-      }
-      for (const t of data.topic_list?.topics || []) {
-        fetchedTopics.push(t);
-      }
-    }
-
-    if (fetchedTopics.length === 0) {
-      res.statusCode = 200;
-      res.end(JSON.stringify({ ok: true, fetched: 0, newPosts: 0, updatedProjects: 0 }));
-      return;
-    }
-
-    // Check which topic IDs already exist in project_posts
-    const topicIds = fetchedTopics.map((t) => Number(t.id));
-    const existingPostRows = await sql`
-      SELECT topic_id::bigint AS topic_id, project_key
-      FROM project_posts
-      WHERE topic_id = ANY(${topicIds})
-    `;
-    const existingPostMap = new Map<number, string>(
-      existingPostRows.map((r: any) => [Number(r.topic_id), String(r.project_key)])
-    );
-
-    let newPostsCount = 0;
-    const touchedProjectKeys = new Set<string>();
-
-    for (const t of fetchedTopics) {
-      const topicId = Number(t.id);
-      const posterId = t.posters?.[0]?.user_id;
-      const author = (posterId && userMap.get(posterId)) || {
-        username: "linuxdo_member",
-        name: "社区成员",
-        avatar: null,
-      };
-      const topicUrl = `https://linux.do/t/topic/${topicId}`;
-      const likes = Number(t.like_count || 0);
-      const views = Number(t.views || 0);
-      const replies = Math.max(0, Number(t.posts_count || 1) - 1);
-      const createdAt = t.created_at || new Date().toISOString();
-      const bumpedAt = t.bumped_at || createdAt;
-      const tags = (Array.isArray(t.tags) ? t.tags : [])
-        .map((tg: any) => (typeof tg === "string" ? tg : tg?.name))
-        .filter((tg: any) => tg && tg !== "开源推广");
-
-      // If already known, refresh engagement counters only
-      if (existingPostMap.has(topicId)) {
-        const pKey = existingPostMap.get(topicId)!;
-        await sql`
-          UPDATE project_posts
-          SET likes = ${likes}, views = ${views}, replies = ${replies}, title = ${t.title}
-          WHERE topic_id = ${topicId}
-        `;
-        touchedProjectKeys.add(pKey);
-        continue;
-      }
-
-      // New topic! Fetch raw Markdown of post #1 (cap at 12 per daily cron to stay fast & polite)
-      let rawBody = String(t.excerpt || "");
-      if (newPostsCount < 12) {
-        try {
-          const rawRes = await fetch(`https://linux.do/raw/${topicId}/1`, { headers });
-          if (rawRes.ok) {
-            rawBody = await rawRes.text();
-          }
-        } catch {
-          // fallback to excerpt
-        }
-      }
-
-      const repoInfo = extractRepoFromText(`${t.title}\n${rawBody}`);
-      const pName = cleanProjectName(t.title, repoInfo?.slug || null);
-      const cleanSummary =
-        rawBody
-          .replace(/!\[[^\]]*\]\([^)]+\)/g, "")
-          .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-          .replace(/[#>*`~_]/g, " ")
-          .replace(/\s+/g, " ")
-          .trim()
-          .slice(0, 260) || t.title;
-
-      // Deduplication check:
-      // 1. Same normalized repo_url in `projects`
-      // 2. Or same author + normalized project name
-      let targetProjectKey = repoInfo
-        ? `repo:${repoInfo.url.toLowerCase()}`
-        : `name:${author.username.toLowerCase()}:${pName.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]/g, "")}`;
-
-      if (repoInfo) {
-        const existingByRepo = await sql`
-          SELECT project_key FROM projects WHERE lower(repo_url) = ${repoInfo.url.toLowerCase()} LIMIT 1
-        `;
-        if (existingByRepo[0]?.project_key) {
-          targetProjectKey = String(existingByRepo[0].project_key);
-        }
-      } else {
-        const existingByAuthorName = await sql`
-          SELECT project_key FROM projects
-          WHERE author->>'username' = ${author.username}
-            AND lower(name) = ${pName.toLowerCase()}
-          LIMIT 1
-        `;
-        if (existingByAuthorName[0]?.project_key) {
-          targetProjectKey = String(existingByAuthorName[0].project_key);
-        }
-      }
-
-      const category = inferCategory(t.title, cleanSummary, tags);
-
-      // Ensure parent project exists
-      await sql`
-        INSERT INTO projects (
-          project_key, id, name, title, summary, repo_url, repo_slug, repo_host,
-          extra_repos, demo_url, topic_url, created_at, first_created_at, bumped_at,
-          category, tags, author, likes, views, replies, image, post_count, posts
-        )
-        VALUES (
-          ${targetProjectKey}, ${topicId}, ${pName}, ${t.title}, ${cleanSummary},
-          ${repoInfo?.url || null}, ${repoInfo?.slug || null}, ${repoInfo?.host || null},
-          '[]'::jsonb, null, ${topicUrl},
-          ${createdAt}::timestamptz, ${createdAt}::timestamptz, ${bumpedAt}::timestamptz,
-          ${category}, ${JSON.stringify(tags)}::jsonb, ${JSON.stringify(author)}::jsonb,
-          ${likes}, ${views}, ${replies}, ${t.image_url || null}, 1, null
-        )
-        ON CONFLICT (project_key) DO UPDATE SET
-          id = GREATEST(projects.id, EXCLUDED.id),
-          title = CASE WHEN EXCLUDED.created_at >= projects.created_at THEN EXCLUDED.title ELSE projects.title END,
-          topic_url = CASE WHEN EXCLUDED.created_at >= projects.created_at THEN EXCLUDED.topic_url ELSE projects.topic_url END,
-          created_at = GREATEST(projects.created_at, EXCLUDED.created_at),
-          first_created_at = LEAST(projects.first_created_at, EXCLUDED.first_created_at),
-          bumped_at = GREATEST(projects.bumped_at, EXCLUDED.bumped_at),
-          repo_url = COALESCE(projects.repo_url, EXCLUDED.repo_url),
-          repo_slug = COALESCE(projects.repo_slug, EXCLUDED.repo_slug),
-          repo_host = COALESCE(projects.repo_host, EXCLUDED.repo_host),
-          image = COALESCE(projects.image, EXCLUDED.image)
-      `;
-
-      // Insert post into project_posts
-      await sql`
-        INSERT INTO project_posts (
-          topic_id, project_key, title, topic_url, repo_url, created_at, likes, views, replies, author_username
-        )
-        VALUES (
-          ${topicId}, ${targetProjectKey}, ${t.title}, ${topicUrl}, ${repoInfo?.url || null},
-          ${createdAt}::timestamptz, ${likes}, ${views}, ${replies}, ${author.username}
-        )
-        ON CONFLICT (topic_id) DO UPDATE SET
-          likes = EXCLUDED.likes,
-          views = EXCLUDED.views,
-          replies = EXCLUDED.replies
-      `;
-
-      newPostsCount++;
-      touchedProjectKeys.add(targetProjectKey);
-    }
-
-    // Recompute post_count, posts timeline JSON, and summed metrics for touched projects
-    for (const pKey of touchedProjectKeys) {
-      const postList = await sql`
-        SELECT
-          topic_id::int AS id,
-          title,
-          topic_url AS "topicUrl",
-          created_at AS "createdAt",
-          likes,
-          views,
-          replies,
-          author_username AS "authorUsername"
-        FROM project_posts
-        WHERE project_key = ${pKey}
-        ORDER BY created_at DESC
-      `;
-
-      const postCount = postList.length;
-      if (postCount === 0) continue;
-
-      const sumLikes = postList.reduce((acc: number, r: any) => acc + Number(r.likes || 0), 0);
-      const sumViews = postList.reduce((acc: number, r: any) => acc + Number(r.views || 0), 0);
-      const sumReplies = postList.reduce((acc: number, r: any) => acc + Number(r.replies || 0), 0);
-      const postsJson =
-        postCount > 1
-          ? JSON.stringify(
-              postList.map((p: any) => ({
-                ...p,
-                createdAt: p.createdAt instanceof Date ? p.createdAt.toISOString() : p.createdAt,
-              }))
-            )
-          : null;
-
-      await sql`
-        UPDATE projects
-        SET
-          post_count = ${postCount},
-          likes = ${sumLikes},
-          views = ${sumViews},
-          replies = ${sumReplies},
-          posts = ${postsJson}::jsonb
-        WHERE project_key = ${pKey}
-      `;
-    }
-
-    // Refresh aggregate counts in site_stats
-    const aggRows = await sql`
-      SELECT
-        (SELECT COUNT(*)::int FROM projects) AS total_projects,
-        (SELECT COUNT(*)::int FROM project_posts) AS total_topics,
-        (
-          SELECT COALESCE(jsonb_agg(to_jsonb(m) ORDER BY m.month), '[]'::jsonb)
-          FROM (
-            SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM') AS month,
-                   COUNT(*)::int AS count,
-                   COUNT(repo_url)::int AS "withRepo"
-            FROM project_posts
-            GROUP BY 1
-          ) AS m
-        ) AS monthly_counts,
-        (SELECT COUNT(*)::int FROM projects WHERE post_count > 1) AS multi_post_projects,
-        (SELECT COUNT(*)::int FROM projects WHERE repo_url IS NOT NULL) AS with_repo_count,
-        (SELECT COUNT(DISTINCT lower(repo_url))::int FROM projects WHERE repo_url IS NOT NULL) AS unique_repos_count,
-        (SELECT COALESCE(SUM(likes), 0)::bigint FROM projects) AS total_likes,
-        (SELECT COALESCE(SUM(views), 0)::bigint FROM projects) AS total_views,
-        (SELECT COUNT(DISTINCT author->>'username')::int FROM projects) AS total_authors
-    `;
-    const agg = aggRows[0];
-    const currentStatsRows = await sql`SELECT stats FROM site_stats WHERE id = 1 LIMIT 1`;
-    const prevStats = (currentStatsRows[0]?.stats || {}) as Record<string, unknown>;
-
-    const nextStats = {
-      ...prevStats,
-      monthlyCounts: agg.monthly_counts,
-      totalProjects: Number(agg.total_projects),
-      totalTopics: Number(agg.total_topics),
-      mergedDuplicatePosts: Math.max(0, Number(agg.total_topics) - Number(agg.total_projects)),
-      multiPostProjectsCount: Number(agg.multi_post_projects),
-      withRepoCount: Number(agg.with_repo_count),
-      uniqueReposCount: Number(agg.unique_repos_count),
-      totalLikes: Number(agg.total_likes),
-      totalViews: Number(agg.total_views),
-      totalAuthors: Number(agg.total_authors),
-    };
-
-    await sql`
-      INSERT INTO site_stats (id, updated_at, source_url, stats)
-      VALUES (1, NOW(), ${SOURCE_URL}, ${JSON.stringify(nextStats)}::jsonb)
-      ON CONFLICT (id) DO UPDATE SET
-        updated_at = NOW(),
-        stats = EXCLUDED.stats
-    `;
-
-    await sql`
-      INSERT INTO sync_runs (trigger_source, status, fetched_topics, new_posts, updated_projects, message)
-      VALUES (
-        'vercel-cron',
-        'success',
-        ${fetchedTopics.length},
-        ${newPostsCount},
-        ${touchedProjectKeys.size},
-        'Incremental daily sync & deduplication succeeded'
-      )
-    `;
-
+    const result = await runSync(sql);
     res.statusCode = 200;
-    res.end(
-      JSON.stringify({
-        ok: true,
-        fetchedTopics: fetchedTopics.length,
-        newPosts: newPostsCount,
-        updatedProjects: touchedProjectKeys.size,
-      })
-    );
+    res.end(JSON.stringify(result));
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     try {

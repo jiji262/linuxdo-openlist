@@ -23,6 +23,7 @@ const fakeRes = {
   },
   end(body) {
     console.log(`[sync-linuxdo] HTTP ${this.statusCode}:`, body);
+    if (this.statusCode >= 400) process.exitCode = 1;
   },
 };
 
