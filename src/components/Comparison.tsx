@@ -103,7 +103,12 @@ function Explanation({ close }: { close: () => void }) {
 }
 
 export function Matrix({ compact = false }: { compact?: boolean }) {
-  const { picks } = useSelection();
+  const { picks, summaryNotice } = useSelection();
+  if (summaryNotice) return <p className="empty" role="status">{summaryNotice}</p>;
+  return <ReadyMatrix compact={compact} picks={picks} />;
+}
+
+function ReadyMatrix({ compact, picks }: { compact: boolean; picks: ProjectItem[] }) {
   const narrow = useCompact();
   const switchPair = (narrow || compact) && picks.length === MAX_PICKS;
   const [panel, setPanel] = useState({ only: false, third: false });

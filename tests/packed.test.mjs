@@ -23,6 +23,24 @@ test("自定义链接、非标准时间、null 和空字符串不被改写", asy
   assert.deepEqual(unpackArchive(JSON.parse(JSON.stringify(packArchive(input)))), input);
 });
 
+test("名称可从仓库和标题精确取回时不重复传输，保留大小写、标点和表情", async () => {
+  const { packArchive, unpackArchive } = await import("../src/utils/packed.ts");
+  const base = source.items[0], slug = "demo/CaseSensitive";
+  const name = "开源项目🚀·试用版！", author = { ...base.author, username: "Demo" };
+  const items = [
+    { ...base, name, title: "发布 " + name + " 今日上新", author, projectKey: "name:demo:开源项目试用版",
+      repoHost: null, repoUrl: null, repoSlug: null },
+    { ...base, name: "CaseSensitive", repoSlug: slug, repoUrl: "https://github.com/" + slug },
+    { ...base, name: "保持原样", title: "保持原样" },
+    { ...base, name: "CASESENSITIVE", repoSlug: slug, projectKey: "自定义键" },
+  ];
+  const input = { ...source, items, stats: { ...source.stats, totalProjects: items.length } };
+  const packed = JSON.parse(JSON.stringify(packArchive(input)));
+  assert.ok(Buffer.byteLength(JSON.stringify(packed.columns.name)) < Buffer.byteLength(JSON.stringify(items.map(p => p.name))));
+  assert.ok(!JSON.stringify(packed.columns.key).includes("name:demo:"));
+  assert.deepEqual(unpackArchive(packed), input);
+});
+
 const template = '<head><script id="openlist-preload">fetch("/api/projects")</script></head>' +
   '<body><div id="root"></div><script type="module">start()</script></body>';
 

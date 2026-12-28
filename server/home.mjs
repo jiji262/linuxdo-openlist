@@ -4,16 +4,39 @@ import { constants, createBrotliCompress } from "node:zlib";
 import { readable } from "../src/utils/archive.ts";
 import { filterProjects, PAGE_SIZE, suggestions } from "../src/utils/catalog.ts";
 import { packArchive, unpackArchive } from "../src/utils/packed.ts";
+import { detailRows, openIndex, restoreDetails, splitArchive } from "../src/utils/searchIndex.ts";
 
 const preload = /<script id="openlist-preload">[\s\S]*?<\/script>/;
 // 给函数响应头和平台封装留出空间。
 const maxPageBytes = 4_300_000;
 const maxBinaryBytes = 3_000_000;
 
-function losslessArchive(data) {
+const safeJson = data => JSON.stringify(data).replaceAll("<", "\\u003c");
+const block = (name, json) => `<script type="application/json" id="openlist-${name}">${json}</script>`;
+
+export function renderDetails(data) {
+  const json = JSON.stringify(detailRows(data));
+  // 可选的补充信息超出平台响应预算时，仅让档案请求改读原有 API。
+  if (Buffer.byteLength(json) > maxPageBytes) return JSON.stringify({ fallback: true });
+  return json;
+}
+
+function searchBlocks(data) {
+  const parts = splitArchive(data);
+  const index = safeJson(parts.index), tail = safeJson(parts.summaries);
+  const search = openIndex(JSON.parse(index)).complete(JSON.parse(tail));
+  const restored = restoreDetails(search, JSON.parse(JSON.stringify(parts.details)));
+  if (!isDeepStrictEqual(restored, data)) return;
+  const ready = '<script id="openlist-index-end">document.dispatchEvent(new Event("openlist:index"))</script>';
+  return block("index", index) + ready + block("summaries", tail);
+}
+
+function losslessBlocks(data) {
   try {
-    const json = JSON.stringify(packArchive(data)).replaceAll("<", "\\u003c");
-    if (isDeepStrictEqual(unpackArchive(JSON.parse(json)), data)) return json;
+    if (data.items.length > PAGE_SIZE) return searchBlocks(data);
+    // 不足一页时，首屏已有所有详情，无需额外请求。
+    const json = safeJson(packArchive(data));
+    if (isDeepStrictEqual(unpackArchive(JSON.parse(json)), data)) return block("archive", json);
   } catch {
     // 上游字段或结构发生变化时，继续通过原 API 读取完整快照。
   }
@@ -21,11 +44,11 @@ function losslessArchive(data) {
 
 function embedArchive(page, data) {
   if (!preload.test(page) || !page.includes("</body>") || data.dataSource !== "neon-postgres") return page;
-  const packed = losslessArchive(data);
-  if (!packed) return page;
-  const tag = `<script type="application/json" id="openlist-archive">${packed}</script>`;
+  const tag = losslessBlocks(data);
+  if (!tag) return page;
   const version = new Date(data.updatedAt).toISOString();
-  return page.replace(preload, `<meta id="openlist-version" content="${version}">`)
+  const split = data.items.length > PAGE_SIZE ? " data-split" : "";
+  return page.replace(preload, `<meta id="openlist-version" content="${version}"${split}>`)
     .replace('<script type="module">', '<script type="module" async>')
     .replace("</body>", () => tag + "</body>");
 }
@@ -45,8 +68,7 @@ function shell(template, data, render) {
   if (!template.includes(root)) throw Error("缺少首页模板");
   const seed = homeDataset(data);
   // JSON 位于 script 原始文本中，转义所有标签起点，避免社区内容结束脚本。
-  const json = JSON.stringify(seed).replaceAll("<", "\\u003c");
-  const tag = `<script type="application/json" id="openlist-home">${json}</script>`;
+  const tag = block("home", safeJson(seed));
   return template.replace(root, () => `<div id="root">${render(seed)}</div>${tag}`);
 }
 
@@ -66,7 +88,7 @@ function compress(html) {
   });
   const output = buffer(encoder);
   let start = 0;
-  for (const id of ["openlist-home", "openlist-archive"]) {
+  for (const id of ["openlist-home", "openlist-archive", "openlist-index", "openlist-summaries"]) {
     const end = html.indexOf(`<script type="application/json" id="${id}">`, start);
     if (end < 0) continue;
     encoder.write(html.slice(start, end));

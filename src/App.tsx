@@ -102,7 +102,7 @@ function Screen({ data, path, params, failed }: {
     const title = titles[path] || document.querySelector("main h1, main h2")?.textContent;
     document.title = (title || "社区开源归档") + " · LINUX DO OpenList";
   }, [path, data]);
-  if (path === "/") return <Directory data={data} params={params} />;
+  if (path === "/") return <Directory data={data} params={params} failed={failed} />;
   if (path === "/discover") return <Discovery data={data} />;
   if (path === "/stats") return <InsightsSection data={data} />;
   if (path === "/compare") return <Comparison />;
@@ -115,18 +115,37 @@ function Screen({ data, path, params, failed }: {
   return <Empty title="没有找到这个项目" />;
 }
 
-function Status({ data, failed, loading, retry, older, showOlder }: ReturnType<typeof useDataset>) {
-  if (failed) return (
+type State = ReturnType<typeof useDataset>;
+
+function LoadFailure({ data, retry, older, showOlder }: State) {
+  const fallback = data?.isPartial ? "在线归档加载失败，已保留首批项目。" : "暂时无法加载项目归档。";
+  return (
     <div className="notice" role="alert">
-      {data?.isPartial ? "在线归档加载失败，已保留首批项目。" : "暂时无法加载项目归档。"}
+      {data?.stage === "directory" ? "已保留项目目录，部分摘要暂时无法检索。" : fallback}
       <button onClick={retry}>重新加载</button>
       {older && <button onClick={showOlder}>查看 {formatShortDate(older.updatedAt)} 的完整归档（{older.items.length.toLocaleString()} 个项目）</button>}
     </div>
   );
-  if (!data) return <p className="empty" role="status">正在载入项目归档…</p>;
-  if (data.isPartial) return (
-    <p className={(globalThis.location?.pathname ?? "/") === "/" ? "sr-only" : "notice"} role="status">已载入首批项目，正在补全归档…</p>
+}
+
+function PartialStatus({ directory }: { directory: boolean }) {
+  if (directory) return <p className="sr-only" role="status">正在匹配项目摘要…</p>;
+  const home = (globalThis.location?.pathname ?? "/") === "/";
+  return <p className={home ? "sr-only" : "notice"} role="status">已载入首批项目，正在补全归档…</p>;
+}
+
+function Status(state: State) {
+  const { data, failed, loading, retry, details } = state;
+  if (failed) return <LoadFailure {...state} />;
+  if (details?.failed) return (
+    <div className="notice" role="alert">
+      暂时无法加载配图和补充链接，原帖和时间线仍可查看。
+      <button onClick={details.retry}>重试加载详情</button>
+    </div>
   );
+  if (details) return <span className="sr-only" role="status">正在加载配图和补充链接…</span>;
+  if (!data) return <p className="empty" role="status">正在载入项目归档…</p>;
+  if (data.isPartial) return <PartialStatus directory={data.stage === "directory"} />;
   if (data.dataSource === "static-fallback") return (
     <div className="notice" role="status">
       正在浏览 {formatShortDate(data.updatedAt)} 的本地归档快照
@@ -138,14 +157,14 @@ function Status({ data, failed, loading, retry, older, showOlder }: ReturnType<t
 
 export function App({ initial }: { initial?: ProjectsDataset }) {
   const route = useLocation();
-  const status = useDataset(initial);
-  const { data, failed } = status;
   const url = useMemo(() => new URL(route, globalThis.location?.origin ?? "https://openlist.invalid"), [route]);
+  const status = useDataset(initial, url);
+  const { data, failed } = status;
   const path = url.pathname.replace(/\/$/, "") || "/";
   useLegacyLinks();
   usePagePosition(path, url.searchParams.get("page"), Boolean(data));
   return (
-    <SelectionProvider data={data} url={url} failed={failed}>
+    <SelectionProvider data={status.choices} url={url} failed={failed}>
       <Shortcuts />
       <a className="skip-link" href="#main">跳到主要内容</a>
       <Navbar path={path} />

@@ -16,6 +16,7 @@ interface Props { items: ProjectItem[]; terms: string[]; params: URLSearchParams
 interface Cursor { index: number; select: (i: number) => void }
 
 function Preview({ item, terms }: { item: ProjectItem; terms: string[] }) {
+  const { summaryNotice } = useSelection();
   return (
     <article className="preview-pane">
       <div className="name-panel">
@@ -33,7 +34,7 @@ function Preview({ item, terms }: { item: ProjectItem; terms: string[] }) {
         <div><small>关联帖</small><strong>{item.postCount}</strong></div>
         <div><small>最新发帖</small><strong>{formatShortDate(item.createdAt)}</strong></div>
       </div>
-      <SourceInfo compact item={item} terms={terms} />
+      {summaryNotice ? <p role="status">{summaryNotice}</p> : <SourceInfo compact item={item} terms={terms} />}
       <Timeline compact item={item} terms={terms} />
     </article>
   );

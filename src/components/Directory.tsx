@@ -1,7 +1,7 @@
 import { lazy, useEffect, useLayoutEffect, useMemo } from "react";
 import { flushSync } from "react-dom";
 import { ArrowLeft, ArrowRight } from "lucide-react";
-import type { ProjectsDataset } from "../types";
+import type { Catalog } from "../utils/searchIndex";
 import { directoryHref, filterProjects, PAGE_SIZE, searchTerms } from "../utils/catalog";
 import { Link, navigate } from "../utils/navigation";
 import { Empty } from "./Common";
@@ -45,7 +45,13 @@ function Pagination({ page, pages, params }: { page: number; pages: number; para
   );
 }
 
-function NoResults({ partial, params }: { partial?: boolean; params: URLSearchParams }) {
+type DirectoryProps = { data: Catalog; params: URLSearchParams; failed: boolean };
+
+function NoResults({ data, params, failed }: DirectoryProps) {
+  const partial = data.isPartial;
+  if (data.stage === "directory" && partial) {
+    return <p className="empty" role="status">{failed ? "已加载的字段中暂无匹配项。" : "正在匹配项目摘要…"}</p>;
+  }
   const query = params.get("q") || "";
   const canRelax = Boolean(query && appliedFilters(params).length);
   const view = params.get("view") || "";
@@ -59,12 +65,15 @@ function NoResults({ partial, params }: { partial?: boolean; params: URLSearchPa
   );
 }
 
-export function Directory({ data, params }: { data: ProjectsDataset; params: URLSearchParams }) {
+export function Directory({ data, params, failed }: DirectoryProps) {
   useLayoutEffect(resumeControls, []);
   useEffect(() => {
     markOnce("openlist:directory-ready");
-    if (!data.isPartial) markOnce("openlist:archive-ready");
-  }, [data.isPartial]);
+    if (data.isPartial && !data.stage) return;
+    markOnce("openlist:index-ready");
+    if (data.stage === "directory") return;
+    markOnce("openlist:search-ready");
+  }, [data.isPartial, data.stage]);
   const change = (changes: Record<string, string>) => {
     navigate(directoryHref(params, { ...changes, preview: "" }), true);
   };
@@ -76,6 +85,7 @@ export function Directory({ data, params }: { data: ProjectsDataset; params: URL
   const view = params.get("view");
   const query = params.get("q") || "";
   const terms = searchTerms(query);
+  const canPage = !data.isPartial || (failed && data.stage === "directory");
   return (
     <div className="find-page">
       <div className="find-head">
@@ -83,7 +93,7 @@ export function Directory({ data, params }: { data: ProjectsDataset; params: URL
         <Filters {...{ data, params, change }} />
       </div>
       <section id="results" aria-label="项目检索结果" tabIndex={-1}>
-        {!items.length ? <NoResults partial={data.isPartial} params={params} /> :
+        {!items.length ? <NoResults {...{ data, params, failed }} /> :
           view === "split" ? <SplitView {...{ items, terms, params }} /> :
           view === "list" ? <ProjectList {...{ items, terms }} /> :
           <div className="card-grid">
@@ -92,7 +102,7 @@ export function Directory({ data, params }: { data: ProjectsDataset; params: URL
             ))}
           </div>}
       </section>
-      {!data.isPartial && <Pagination {...{ page, pages, params }} />}
+      {canPage && <Pagination {...{ page, pages, params }} />}
     </div>
   );
 }

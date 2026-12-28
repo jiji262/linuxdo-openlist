@@ -19,6 +19,14 @@ export const platforms = Object.keys(platformRules);
 export const features = Object.keys(featureRules);
 const cache = new WeakMap<ProjectItem, { platforms: string[]; features: string[] }>();
 
+// 摘要晚于卡片到达，先使用同一版完整原文提取出的筛选条件。
+export function rememberClues(item: ProjectItem, found: ReturnType<typeof clues>) {
+  if (!found.platforms.every(p => platforms.includes(p)) || !found.features.every(f => features.includes(f))) {
+    throw Error("项目线索无效");
+  }
+  cache.set(item, found);
+}
+
 // 标题和摘要只能证明原文提过这些词，不能证明功能已经可用。
 export function clues(p: ProjectItem) {
   const cached = cache.get(p);

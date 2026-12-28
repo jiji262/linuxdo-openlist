@@ -27,11 +27,13 @@ async function buildRenderer(template) {
   });
   await writeFile(`${home}/home.html`, template);
   const config = { runtime: `nodejs${nodeVersion}.x`, launcherType: "Nodejs", regions };
-  const compressed = `${functions}/home-br.func`;
-  await cp(home, compressed, { recursive: true });
-  await writeFile(`${compressed}/br.mjs`, 'export { brotliHandler as default } from "./index.mjs";\n');
+  for (const [name, entry] of [["home-br", "brotliHandler"], ["openlist-details", "detailsHandler"]]) {
+    const folder = `${functions}/${name}.func`;
+    await cp(home, folder, { recursive: true });
+    await writeFile(`${folder}/handler.mjs`, `export { ${entry} as default } from "./index.mjs";\n`);
+    await json(`${folder}/.vc-config.json`, { ...config, handler: "handler.mjs" });
+  }
   await json(`${home}/.vc-config.json`, { ...config, handler: "index.mjs" });
-  await json(`${compressed}/.vc-config.json`, { ...config, handler: "br.mjs" });
 }
 
 async function firstRender(template) {
@@ -45,7 +47,8 @@ async function firstRender(template) {
 }
 
 async function prerender(name, { headers, body }) {
-  const fallback = `${name}.prerender-fallback.html`;
+  const suffix = headers["Content-Type"].startsWith("application/json") ? "json" : "html";
+  const fallback = `${name}.prerender-fallback.${suffix}`;
   await writeFile(`${functions}/${fallback}`, body);
   await json(`${functions}/${name}.prerender-config.json`, {
     expiration, allowQuery: [], fallback, initialHeaders: headers,
@@ -59,7 +62,7 @@ async function prepare() {
   const pages = await firstRender(template);
   await cp("dist", `${out}/static`, { recursive: true, filter: path => path !== "dist/home.html" });
   for (const [name, page] of Object.entries(pages)) await prerender(name, page);
-  // 只有首页走增量静态再生成。原有 API、定时任务和深链回退由 Vercel 合并。
+  // 首页和详情包走增量静态再生成。原有 API、定时任务和深链回退由 Vercel 合并。
   await json(`${out}/config.json`, {
     version: 3,
     routes: [...homeRoutes, { handle: "filesystem" }],

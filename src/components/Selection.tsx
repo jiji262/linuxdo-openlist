@@ -5,6 +5,7 @@ import { filterProjects, projectAt, projectId } from "../utils/catalog";
 import { compareHref, comparisonView, MAX_PICKS, readComparison, selectionHref, shortlist } from "../utils/comparison";
 import { Link, navigate } from "../utils/navigation";
 import { introduction, projectName } from "../utils/presentation";
+import type { Catalog } from "../utils/searchIndex";
 import { Art, Modal } from "./Common";
 
 type Selection = {
@@ -13,6 +14,7 @@ type Selection = {
   clear: () => void;
   open: () => void;
   pending: boolean;
+  summaryNotice?: string;
   missing: boolean;
   dropMissing: () => void;
 };
@@ -45,7 +47,7 @@ function useChoices(data: ProjectsDataset | undefined, url: URL, failed: boolean
 }
 
 export function SelectionProvider({ data, url, children, failed }: {
-  data?: ProjectsDataset; url: URL; children: ReactNode; failed: boolean;
+  data?: Catalog; url: URL; children: ReactNode; failed: boolean;
 }) {
   const { picks, update, pending, missing, onCompare } = useChoices(data, url, failed);
   const [show, setShow] = useState(false);
@@ -58,17 +60,21 @@ export function SelectionProvider({ data, url, children, failed }: {
     return () => clearTimeout(timeout);
   }, [notice]);
   function toggle(item: ProjectItem) {
+    if (pending) return;
     if (picks.includes(item)) update(picks.filter(p => p !== item));
     else if (picks.length < MAX_PICKS) update([...picks, item]);
     else setNotice("最多对比 " + MAX_PICKS + " 个项目，请先移除一个");
   }
+  const summaryNotice = data?.stage === "directory"
+    ? failed ? "部分摘要暂不可用，请重试加载归档。" : "正在补全项目摘要…"
+    : undefined;
   return (
     <SelectionContext.Provider value={{
-      picks, toggle, open, clear: () => update([]), pending, missing, dropMissing: () => update(picks),
+      picks, toggle, open, clear: () => update([]), pending, summaryNotice, missing, dropMissing: () => update(picks),
     }}>
       {children}
       {!onCompare && picks.length > 0 && <Dock />}
-      {show && <Picker items={data?.items ?? emptyItems} onCompare={onCompare} close={() => setShow(false)} />}
+      {show && <Picker data={data} onCompare={onCompare} close={() => setShow(false)} />}
       {notice && <p className="toast" role="status">{notice}</p>}
     </SelectionContext.Provider>
   );
@@ -136,7 +142,13 @@ function Dock() {
   );
 }
 
-function Picker({ items, close, onCompare }: { items: ProjectItem[]; close: () => void; onCompare: boolean }) {
+function EmptyChoices({ data }: { data?: Catalog }) {
+  const incomplete = !data || data.isPartial || data.stage === "directory";
+  return <p>{incomplete ? "已加载的字段中暂无其他匹配项。" : "没有其他匹配项目，请更换关键词。"}</p>;
+}
+
+function Picker({ data, close, onCompare }: { data?: Catalog; close: () => void; onCompare: boolean }) {
+  const items = data?.items ?? emptyItems;
   const { picks, clear } = useSelection();
   const [q, setQuery] = useState("");
   const list = useMemo(() => {
@@ -153,7 +165,7 @@ function Picker({ items, close, onCompare }: { items: ProjectItem[]; close: () =
             <input type="search" value={q} onChange={e => setQuery(e.target.value)}
               aria-label="搜索其他项目" placeholder="输入用途或项目名，添加到对比" />
           </label>
-          {!list.length && <p>没有其他匹配项目，请更换关键词。</p>}
+          {!list.length && <EmptyChoices data={data} />}
           {list.map(item => <div className="candidate" key={item.id}>
             <Art item={item} /><div><b>{projectName(item)}</b><p>{introduction(item) || item.category}</p></div>
             <Join item={item} />

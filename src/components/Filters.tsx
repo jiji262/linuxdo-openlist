@@ -7,11 +7,13 @@ import type { ProjectsDataset } from "../types";
 import { categories, filterProjects, scopes, sortOptions } from "../utils/catalog";
 import { archiveFor } from "../utils/archive";
 import { features, platforms } from "../utils/clues";
+import { searchesSummaries } from "../utils/home";
+import type { Catalog } from "../utils/searchIndex";
 import { Modal } from "./Common";
 
 type Options = Record<string, string>;
 type Controls = { params: URLSearchParams; change: (changes: Options) => void };
-interface Props extends Controls { data: ProjectsDataset }
+interface Props extends Controls { data: Catalog }
 const toggles: Options = { repo: "有仓库", multi: "多帖项目", demo: "有演示或文档" };
 const filters = [...Object.keys(toggles), "category", "scope", "platform", "skill", "days", "month", "tag", "author"];
 const reset = Object.fromEntries([...filters, "sort"].map(key => [key, ""]));
@@ -120,6 +122,7 @@ function FilterModal({ data, params, change, fields, close }: Props & { fields: 
   const controls = { params: draft, change: apply };
   const choices = useFilterOptions(data, fields);
   const count = filterProjects(data.items, draft, Date.parse(data.updatedAt)).length;
+  const partial = data.stage === "directory" ? searchesSummaries(draft) : data.isPartial;
   return (
     <Modal title="筛选项目" close={close} className="filter-modal">
       <div className="filter-content">
@@ -142,7 +145,7 @@ function FilterModal({ data, params, change, fields, close }: Props & { fields: 
         <button className="btn primary" onClick={() => {
           change({ ...reset, ...Object.fromEntries(draft), page: "" });
           close();
-        }}>查看 {count.toLocaleString()} 个项目 <ArrowRight size={16} /></button>
+        }}>{partial ? "应用筛选" : `查看 ${count.toLocaleString()} 个项目`} <ArrowRight size={16} /></button>
       </div>
     </Modal>
   );
