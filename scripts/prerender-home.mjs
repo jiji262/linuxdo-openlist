@@ -1,7 +1,6 @@
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { build } from "vite";
-import { renderHome } from "../server/home.mjs";
-import { currentHome } from "../server/regenerate-home.mjs";
+import { pathToFileURL } from "node:url";
 
 const out = ".vercel/output";
 const functions = `${out}/functions`;
@@ -16,11 +15,13 @@ async function buildRenderer(template) {
     configFile: false,
     publicDir: false,
     ssr: { noExternal: true },
+    define: { "process.env.NODE_ENV": '"production"' },
+    esbuild: { jsx: "automatic" },
     build: {
-      ssr: "server/regenerate-home.mjs",
+      ssr: "server/home-entry.tsx",
       outDir: home,
       emptyOutDir: false,
-      rollupOptions: { output: { entryFileNames: "index.mjs" } },
+      rollupOptions: { output: { entryFileNames: "index.mjs", inlineDynamicImports: true } },
     },
   });
   await writeFile(`${home}/home.html`, template);
@@ -30,18 +31,20 @@ async function buildRenderer(template) {
 }
 
 async function firstRender(template) {
+  // 首次发布与后台刷新执行同一份服务端组件。
+  const { firstPage } = await import(pathToFileURL(`${home}/index.mjs`).href);
   if (process.env.VERCEL_ENV === "production" || process.env.DATABASE_URL || process.env.POSTGRES_URL) {
-    return currentHome(template);
+    return firstPage(template);
   }
   const archive = JSON.parse(await readFile("public/data/projects.json", "utf8"));
-  return renderHome(template, archive);
+  return firstPage(template, archive);
 }
 
 async function prepare() {
   const template = await readFile("dist/home.html", "utf8");
-  const page = await firstRender(template);
   await mkdir(functions, { recursive: true });
   await buildRenderer(template);
+  const page = await firstRender(template);
   await cp("dist", `${out}/static`, { recursive: true, filter: path => path !== "dist/home.html" });
   await writeFile(`${functions}/home.prerender-fallback.html`, page);
   await json(`${functions}/home.prerender-config.json`, {

@@ -84,6 +84,21 @@ test("首屏拒绝部分、缺项目或字段不合法的全量输入", async ()
   assert.throws(() => homeDataset({ ...data, items: [{}, ...data.items.slice(1)] }), /归档/);
 });
 
+test("首批可见内容先于内嵌数据送达，正文和脚本使用同一次选取的项目", async () => {
+  const { renderHome } = await import("../server/home.mjs");
+  const template = '<head></head><body><div id="root"></div><script type="module"></script></body>';
+  let rendered;
+  const html = renderHome(template, data, seed => {
+    rendered = seed;
+    return '<input name="q"><p>价格 $&</p>';
+  });
+  assert.ok(html.includes('<div id="root"><input name="q"><p>价格 $&</p></div>'));
+  assert.ok(html.indexOf('name="q"') < html.indexOf('id="openlist-home"'));
+  assert.ok(html.indexOf('id="openlist-home"') < html.indexOf('type="module"'));
+  assert.deepEqual(JSON.parse(html.match(/id="openlist-home">([^<]+)</)[1]), rendered);
+  assert.throws(() => renderHome("<head></head>", data, () => ""), /模板/);
+});
+
 test("内嵌归档不会被标题中的闭合标签、美元符号或特殊字符截断", async () => {
   const { renderHome, homeDataset } = await import("../server/home.mjs");
   const { parseHome } = await import("../src/utils/home.ts");
@@ -91,7 +106,7 @@ test("内嵌归档不会被标题中的闭合标签、美元符号或特殊字�
   const items = data.items.map(p => ({ ...p, title }));
   const input = { ...data, items };
   const template = '<html><head></head><body><div id="root"></div></body></html>';
-  const page = renderHome(template, input);
+  const page = renderHome(template, input, () => "");
   assert.equal(page.match(/<\/script>/gi)?.length, 1);
   assert.equal(page.includes("<!--"), false);
   const encoded = page.match(/<script type="application\/json" id="openlist-home">([^<]*)<\/script>/)?.[1];
@@ -150,10 +165,12 @@ function saved(day) {
 
 test("同一份首页模板能在同步后生成次日内容，坏快照和过期版本不能替换缓存", async () => {
   const { regenerate } = await import("../server/regenerate-home.mjs");
-  const template = "<head></head><body>本次发布的页面</body>";
+  const template = '<head></head><body>本次发布的页面<div id="root"></div></body>';
+  const view = seed => `<p>${seed.items[0].name}</p>`;
   const first = saved("2026-12-28"), next = saved("2026-12-29");
-  const today = await regenerate(template, async () => [first]);
-  const tomorrow = await regenerate(template, async () => [next]);
+  const today = await regenerate(template, async () => [first], view);
+  const tomorrow = await regenerate(template, async () => [next], view);
+  assert.match(tomorrow, /<p>第一项 2026-12-29<\/p>/);
   assert.match(today, /第一项 2026-12-28/);
   assert.match(tomorrow, /第一项 2026-12-29/);
   assert.match(tomorrow, /本次发布的页面/);

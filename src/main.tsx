@@ -1,10 +1,17 @@
 import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, hydrateRoot } from "react-dom/client";
 import "./index.css";
 import { App } from "./App";
+import { initialHome } from "./utils/home";
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>
-);
+const initial = initialHome();
+const root = document.getElementById("root")!;
+const app = <StrictMode><App initial={initial} /></StrictMode>;
+if (initial && root.hasChildNodes() && !location.search) {
+  hydrateRoot(root, app);
+} else {
+  window.dispatchEvent(new Event("openlist:interactive"));
+  root.replaceChildren();
+  document.body.hidden = false;
+  createRoot(root).render(app);
+}

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { Moon, Search, Sun } from "lucide-react";
 import { focusSearch, Link } from "../utils/navigation";
 import { CompareEntry } from "./Selection";
@@ -10,7 +10,8 @@ const destinations = [
 ];
 
 function Theme() {
-  const [dark, setDark] = useState(document.documentElement.classList.contains("dark"));
+  const [dark, setDark] = useState(true);
+  useLayoutEffect(() => setDark(document.documentElement.classList.contains("dark")), []);
   function toggle() {
     const next = !dark;
     document.documentElement.classList.toggle("dark", next);

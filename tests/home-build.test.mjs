@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 
 const html = `<html><head>
   <script type="module" crossorigin src="/index-1.js"></script>
   <link rel="stylesheet" crossorigin href="/assets/test.css">
-</head><body></body></html>`;
+</head><body><div id="root"></div></body></html>`;
 const shared = 'export const name="中文 $& <script> </script> % # ?";';
 const entry = 'import { name } from "./assets/shared-1.js"; console.log(name);';
 const css = '.header{color:red}';
@@ -25,6 +26,7 @@ test("构建首页时直接交付入口、样式和共享模块，按需页面�
   assert.equal(page.includes('console.log("detail")'), false);
   const map = JSON.parse(page.match(/<script type="importmap">([^<]+)<\/script>/)[1]);
   assert.equal(await (await fetch(map.imports["/assets/shared-1.js"])).text(), shared);
+  assert.ok(page.indexOf('id="root"') < page.indexOf('type="importmap"'));
   assert.ok(page.indexOf("importmap") < page.indexOf('type="module"'));
 });
 
@@ -35,4 +37,40 @@ test("共享代码含有相对依赖或入口丢失时停止打包，避免发�
   assert.throws(() => inlineHome("<html></html>", bundle), /入口/);
   const incomplete = { ...bundle["index-1.js"], code: "load(__VITE_PRELOAD__)" };
   assert.throws(() => inlineHome(html, { ...bundle, "index-1.js": incomplete }), /入口/);
+});
+
+async function earlyPage(search = "") {
+  const { inlineHome } = await import("../scripts/inline-home.mjs");
+  const page = inlineHome(html, bundle);
+  const source = page.match(/<body><script>([\s\S]+?)<\/script>/)[1];
+  const document = Object.assign(new EventTarget(), { body: { hidden: false } });
+  const window = new EventTarget();
+  runInNewContext(source, { document, window, location: { search }, Event });
+  return { document, window };
+}
+
+test("接管前保留最新搜索词和推荐按钮，表单可直接提交，接管后解除拦截", async () => {
+  const { document, window } = await earlyPage();
+  const calls = [];
+  const field = { id: "project-search" };
+  const button = { type: "submit", form: null, matches: () => false, click: () => calls.push("推荐词") };
+  function send(type, target) {
+    const event = new Event(type, { cancelable: true });
+    Object.defineProperty(event, "target", { value: target });
+    return document.dispatchEvent(event);
+  }
+  send("input", { ...field, value: "截" });
+  send("input", { ...field, value: "截图" });
+  const join = { ...button, matches: selector => selector === ".card .join", click: () => calls.push("加入对比") };
+  assert.equal(send("click", { closest: () => join }), false);
+  assert.equal(send("click", { closest: () => button }), false);
+  assert.equal(send("click", { closest: () => ({ ...button, form: {} }) }), true);
+  const compare = { ...button, matches: selector => selector === ".compare-entry" };
+  assert.equal(send("click", { closest: () => compare }), false);
+  document.querySelector = () => ({ click: () => calls.push("进入对比") });
+  const detail = actions => actions.forEach(a => typeof a === "string" ? calls.push(a) : a());
+  window.dispatchEvent(new CustomEvent("openlist:interactive", { detail }));
+  assert.deepEqual(calls, ["加入对比", "截图", "推荐词", "进入对比"]);
+  assert.equal(send("click", { closest: () => button }), true);
+  assert.equal((await earlyPage("?q=RSS")).document.body.hidden, true);
 });

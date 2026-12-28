@@ -1,4 +1,5 @@
-import { lazy, useEffect, useMemo } from "react";
+import { lazy, useEffect, useLayoutEffect, useMemo } from "react";
+import { flushSync } from "react-dom";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import type { ProjectsDataset } from "../types";
 import { directoryHref, filterProjects, PAGE_SIZE, searchTerms } from "../utils/catalog";
@@ -13,6 +14,17 @@ const pageWindow = 5;
 
 function markOnce(name: string) {
   if (!performance.getEntriesByName(name, "mark").length) performance.mark(name);
+}
+
+function resumeControls() {
+  // 等当前渲染结束，逐次提交，避免第二次点击覆盖第一次的选择。
+  const search = (q: string) => navigate(directoryHref(new URLSearchParams(location.search), { q }), true);
+  const resume = (actions: (string | (() => void))[]) => queueMicrotask(() => {
+    for (const action of actions) {
+      flushSync(typeof action === "string" ? () => search(action) : action);
+    }
+  });
+  window.dispatchEvent(new CustomEvent("openlist:interactive", { detail: resume }));
 }
 
 function Pagination({ page, pages, params }: { page: number; pages: number; params: URLSearchParams }) {
@@ -48,6 +60,7 @@ function NoResults({ partial, params }: { partial?: boolean; params: URLSearchPa
 }
 
 export function Directory({ data, params }: { data: ProjectsDataset; params: URLSearchParams }) {
+  useLayoutEffect(resumeControls, []);
   useEffect(() => {
     markOnce("openlist:directory-ready");
     if (!data.isPartial) markOnce("openlist:archive-ready");

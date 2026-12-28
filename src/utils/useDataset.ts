@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ProjectsDataset } from "../types";
 import { readable } from "./archive";
-import { fetchDataset, initialHome, loadArchive } from "./home";
+import { fetchDataset, loadArchive } from "./home";
 
 async function read(url: string, signal: AbortSignal) {
   const response = await fetchDataset(window, url, signal);
@@ -19,8 +19,8 @@ async function loadInitial(signal: AbortSignal) {
   }
 }
 
-export function useDataset() {
-  const [data, setData] = useState(initialHome);
+export function useDataset(initial?: ProjectsDataset) {
+  const [data, setData] = useState(initial);
   const [older, setOlder] = useState<ProjectsDataset>();
   const [failed, setFailed] = useState(false);
   const [request, start] = useState({ initial: !data, version: data?.updatedAt });

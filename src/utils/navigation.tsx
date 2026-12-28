@@ -1,4 +1,4 @@
-import { useLayoutEffect, useSyncExternalStore, type AnchorHTMLAttributes, type MouseEvent } from "react";
+import { useLayoutEffect, useRef, useSyncExternalStore, type AnchorHTMLAttributes, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import { ArrowLeft } from "lucide-react";
 
@@ -10,7 +10,7 @@ function listen(update: () => void) {
 }
 
 export function useLocation() {
-  return useSyncExternalStore(listen, current);
+  return useSyncExternalStore(listen, current, () => "/");
 }
 
 export function navigate(href: string, replace = false) {
@@ -26,11 +26,14 @@ export function navigate(href: string, replace = false) {
 }
 
 export function usePagePosition(path: string, page: string | null, ready: boolean) {
-  const entry = history.state?.entry;
+  const entry = globalThis.history?.state?.entry;
+  const first = useRef(true);
   useLayoutEffect(() => {
     history.scrollRestoration = "manual";
     const { y, listTop } = history.state || {};
-    window.scrollTo(0, y ?? 0);
+    // 首次接管时，用户可能已经在浏览服务端送达的卡片。
+    if (!first.current || window.scrollY === 0) window.scrollTo(0, y ?? 0);
+    first.current = false;
     if (listTop) document.querySelector(".split-list")?.scrollTo(0, listTop);
     if (!document.querySelector("main :focus, dialog[open]")) {
       document.querySelector("main")?.focus({ preventScroll: true });
@@ -101,5 +104,6 @@ export function useCompact() {
       return () => media.removeEventListener("change", update);
     },
     () => matchMedia(query).matches,
+    () => false,
   );
 }

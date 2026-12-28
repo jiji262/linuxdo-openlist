@@ -125,7 +125,7 @@ function Status({ data, failed, loading, retry, older, showOlder }: ReturnType<t
   );
   if (!data) return <p className="empty" role="status">正在载入项目归档…</p>;
   if (data.isPartial) return (
-    <p className={location.pathname === "/" ? "sr-only" : "notice"} role="status">已载入首批项目，正在补全归档…</p>
+    <p className={(globalThis.location?.pathname ?? "/") === "/" ? "sr-only" : "notice"} role="status">已载入首批项目，正在补全归档…</p>
   );
   if (data.dataSource === "static-fallback") return (
     <div className="notice" role="status">
@@ -136,11 +136,11 @@ function Status({ data, failed, loading, retry, older, showOlder }: ReturnType<t
   return null;
 }
 
-export function App() {
+export function App({ initial }: { initial?: ProjectsDataset }) {
   const route = useLocation();
-  const status = useDataset();
+  const status = useDataset(initial);
   const { data, failed } = status;
-  const url = useMemo(() => new URL(route, location.origin), [route]);
+  const url = useMemo(() => new URL(route, globalThis.location?.origin ?? "https://openlist.invalid"), [route]);
   const path = url.pathname.replace(/\/$/, "") || "/";
   useLegacyLinks();
   usePagePosition(path, url.searchParams.get("page"), Boolean(data));

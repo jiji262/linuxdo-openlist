@@ -11,10 +11,12 @@ export function homeDataset(data) {
   return { ...data, isPartial: true, items: data.items.filter(item => selected.has(item)) };
 }
 
-export function renderHome(template, data) {
+export function renderHome(template, data, render) {
+  const root = '<div id="root"></div>';
+  if (!template.includes(root)) throw Error("缺少首页模板");
+  const seed = homeDataset(data);
   // JSON 位于 script 原始文本中，转义所有标签起点，避免社区内容结束脚本。
-  const json = JSON.stringify(homeDataset(data)).replaceAll("<", "\\u003c");
+  const json = JSON.stringify(seed).replaceAll("<", "\\u003c");
   const tag = `<script type="application/json" id="openlist-home">${json}</script>`;
-  if (!template.includes("</head>")) throw Error("缺少首页模板");
-  return template.replace("</head>", () => tag + "</head>");
+  return template.replace(root, () => `<div id="root">${render(seed)}</div>${tag}`);
 }

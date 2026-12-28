@@ -20,7 +20,7 @@ function SearchBox({ query, onQuery }: QueryProps) {
   return (
     <form className="search" role="search" onSubmit={event => { event.preventDefault(); search(); }}>
       <Search size={22} />
-      <input id="project-search" type="search" autoComplete="off" spellCheck={false}
+      <input id="project-search" name="q" type="search" autoComplete="off" spellCheck={false}
         value={query} aria-label="搜索项目" aria-keyshortcuts="/ Meta+k Control+k"
         onChange={event => onQuery(event.target.value)}
         placeholder={compact ? "搜项目或用途，空格分词" : "搜索项目、用途、仓库或作者，空格分词"} />
@@ -45,7 +45,7 @@ export function HeroSection({ query, onQuery, count, partial }: QueryProps & { c
       </div>
       <div className="result-title">
         <div className="match-count">
-          <strong role="status">{partial && <span>已载入 </span>}{count.toLocaleString()}<span> 个项目</span></strong>
+          <strong role="status">{partial && <span>已载入 </span>}{count.toLocaleString("zh-CN")}<span> 个项目</span></strong>
           {parts.length > 1 && <button className="hint-info" onClick={() => setHelp(true)}>
             <span>同时包含 {query.trim().split(/\s+/).join(" 和 ")}</span><Info size={13} />
           </button>}

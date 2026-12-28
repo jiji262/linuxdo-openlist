@@ -75,16 +75,16 @@ export function Highlight({ terms, text }: { terms: string[]; text: string }) {
 export function Metrics({ item, more = false }: { item: ProjectItem; more?: boolean }) {
   return (
     <span className="metrics">
-      <span title="累计点赞"><Heart size={14} />{item.likes.toLocaleString()}{more && " 赞"}</span>
-      <span title="累计回复"><MessageSquare size={14} />{item.replies.toLocaleString()}{more && " 回复"}</span>
-      {more && <span><Eye size={15} />{item.views.toLocaleString()} 浏览</span>}
+      <span title="累计点赞"><Heart size={14} />{item.likes.toLocaleString("zh-CN")}{more && " 赞"}</span>
+      <span title="累计回复"><MessageSquare size={14} />{item.replies.toLocaleString("zh-CN")}{more && " 回复"}</span>
+      {more && <span><Eye size={15} />{item.views.toLocaleString("zh-CN")} 浏览</span>}
     </span>
   );
 }
 
 const labels = { tag: "社区标签", platform: "平台线索", skill: "功能线索" };
 export function Badge({ kind, value }: { kind: keyof typeof labels; value: string }) {
-  const params = new URLSearchParams(location.pathname === "/" ? location.search : "");
+  const params = new URLSearchParams(globalThis.location?.pathname === "/" ? location.search : "");
   const active = params.get(kind) === value;
   const href = directoryHref(params, { [kind]: active ? "" : value, preview: "" });
   const title = (active ? "移除" : "筛选") + labels[kind] + " · " + value;
